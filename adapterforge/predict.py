@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import sys
 
+from .data import tidy
 from .model import BASE, generate, load, prompt
-from .score import pairs, read_output
+from .score import pairs, plain, read_output
 
 
 class Extractor:
@@ -13,11 +14,11 @@ class Extractor:
         self.tokenizer, self.model = load(adapter, base)
 
     def __call__(self, text: str) -> dict | None:
-        text = " ".join(text.split())
+        text = tidy(text)
         answer = read_output(generate(self.tokenizer, self.model, [prompt(text)])[0])
         if answer is None:
             return None
-        return answer | {"not_in_request": sorted(value for _, value in pairs(answer["slots"]) if value not in text.casefold())}
+        return answer | {"not_in_request": sorted(value for _, value in pairs(answer["slots"]) if value not in plain(text))}
 
 
 def main():

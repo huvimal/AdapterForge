@@ -19,7 +19,7 @@ jobs:
       - run: python -m unittest discover -s tests -v
   # The label "train" repeats the whole experiment on free CPU runners.
   classic:
-    if: github.event.action == 'labeled' && github.event.label.name == 'train'
+    if: github.event.action == 'labeled' && (github.event.label.name == 'train' || github.event.label.name == 'baselines')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

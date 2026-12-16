@@ -9,6 +9,7 @@ import json
 import random
 import re
 import tarfile
+import unicodedata
 import urllib.request
 from pathlib import Path
 
@@ -18,11 +19,20 @@ SLOT = re.compile(r"\[([^\[\]:]+) : ([^\[\]]+)\]")
 TEST_SIZE, VALIDATION_SIZE, SEED = 300, 200, 815
 
 
+def tidy(text: str) -> str:
+    """One space between words, and one way of writing each accented letter.
+
+    The source mixes composed and decomposed Vietnamese letters. They look the same but do not compare equal,
+    and the Qwen tokenizer always produces the composed form.
+    """
+    return unicodedata.normalize("NFC", " ".join(text.split()))
+
+
 def parse(annotated: str) -> dict[str, list[str]]:
     """'wake me at [time : nine am]' -> {'time': ['nine am']}"""
     slots: dict[str, list[str]] = {}
     for name, value in SLOT.findall(annotated):
-        slots.setdefault(name.strip(), []).append(" ".join(value.split()))
+        slots.setdefault(name.strip(), []).append(tidy(value))
     return slots
 
 
@@ -35,7 +45,7 @@ def convert(lines) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {"train": [], "dev": [], "test": []}
     for line in lines:
         row = json.loads(line)
-        out[row["partition"]].append({"id": row["id"], "text": " ".join(row["utt"].split()), "intent": row["intent"], "slots": parse(row["annot_utt"])})
+        out[row["partition"]].append({"id": row["id"], "text": tidy(row["utt"]), "intent": row["intent"], "slots": parse(row["annot_utt"])})
     # A few requests appear in more than one part. Keep them only where they are measured.
     seen = {r["text"].casefold() for r in out["test"]}
     out["dev"] = [r for r in out["dev"] if r["text"].casefold() not in seen]

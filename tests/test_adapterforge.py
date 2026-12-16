@@ -2,6 +2,7 @@
 import json
 import random
 import tempfile
+import unicodedata
 import unittest
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from tokenizers.decoders import ByteLevel as ByteDecoder
 from transformers import PreTrainedTokenizerFast, Qwen2Config, Qwen2ForCausalLM
 
 from adapterforge.baselines import Classic
-from adapterforge.data import convert, parse, target
+from adapterforge.data import convert, parse, target, tidy
 from adapterforge.model import generate, load, prompt
 from adapterforge.score import read_output, score
 from adapterforge.train import IGNORE, batches, collate, encode, summed_loss, train
@@ -52,6 +53,13 @@ class ScoreTests(unittest.TestCase):
         r = score(ROWS[:1], [target("alarm_set", {"time": ["một giờ"], "date": ["thứ hai"]})])
         self.assertEqual((r["intent"], r["exact"], r["invented_values"]), (1, 0, 1))
         self.assertAlmostEqual(r["slots_f1"], 2 / 3)
+
+    def test_two_ways_of_storing_accents_are_the_same_answer(self):
+        apart = unicodedata.normalize("NFD", ROWS[0]["text"])
+        row = {"text": apart, "intent": "alarm_set", "slots": {"time": [unicodedata.normalize("NFD", "một giờ")]}}
+        r = score([row], [target("alarm_set", {"time": ["một giờ"]})])
+        self.assertEqual((r["exact"], r["invented_values"]), (1, 0))
+        self.assertEqual(tidy(apart), ROWS[0]["text"])
 
     def test_wrong_shapes_are_refused(self):
         for text in ("", "[]", '{"intent":"x"}', '{"intent":"x","slots":{"a":"b"}}', '{"intent":"x","slots":{},"extra":1}', '{"intent":1,"slots":{}}'):

@@ -1,8 +1,14 @@
-"""Scoring. Model output is never repaired: text that is not the expected JSON counts as empty."""
+"""Scoring. Model output is never repaired: text that is not the expected JSON counts as empty.
+
+python -m adapterforge.score reports/outputs/*.jsonl     repeats the published scores from the recorded answers
+"""
 from __future__ import annotations
 
 import json
+import sys
+import unicodedata
 from collections import Counter
+from pathlib import Path
 
 
 def read_output(text: str) -> dict | None:
@@ -18,8 +24,13 @@ def read_output(text: str) -> dict | None:
     return value
 
 
+def plain(text: str) -> str:
+    """Ignore case, extra spaces and the two ways of storing an accented letter."""
+    return unicodedata.normalize("NFC", " ".join(text.split())).casefold()
+
+
 def pairs(slots: dict) -> Counter:
-    return Counter((name, " ".join(value.casefold().split())) for name, values in slots.items() for value in values)
+    return Counter((name, plain(value)) for name, values in slots.items() for value in values)
 
 
 def score(rows: list[dict], outputs: list[str]) -> dict:
@@ -35,7 +46,7 @@ def score(rows: list[dict], outputs: list[str]) -> dict:
         hit += (got & gold).total()
         predicted += got.total()
         # A value that is not in the request was made up by the model.
-        invented += sum(n for (_, value), n in got.items() if value not in row["text"].casefold())
+        invented += sum(n for (_, value), n in got.items() if value not in plain(row["text"]))
         intents += answer["intent"] == row["intent"]
         exact += answer["intent"] == row["intent"] and got == gold
     n = len(rows)
@@ -49,3 +60,14 @@ def line(name: str, r: dict, seconds: float | None = None) -> str:
 
 
 HEADER = "| System | Intent right | Slot F1 | Everything right | Valid JSON | Invented values | Time per request |\n|---|---:|---:|---:|---:|---:|---:|"
+
+
+def main():
+    print(HEADER)
+    for name in sys.argv[1:]:
+        rows = [json.loads(text) for text in Path(name).read_text(encoding="utf-8").splitlines()]
+        print(line(Path(name).stem, score([{"text": r["text"], **json.loads(r["gold"])} for r in rows], [r["output"] for r in rows])))
+
+
+if __name__ == "__main__":
+    main()

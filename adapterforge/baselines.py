@@ -114,7 +114,7 @@ def main():
         started, outputs = time.perf_counter(), []
         for number, row in enumerate(test, 1):
             outputs.append(system(row["text"]))
-            if kind == "prompt":
+            if kind == "prompt" or name.endswith(" 8,000 examples"):
                 print(json.dumps({"n": number, "text": row["text"], "gold": target(row["intent"], row["slots"]), "output": outputs[-1]}, ensure_ascii=False), file=sys.stderr, flush=True)
         print(line(name, score(test, outputs), (time.perf_counter() - started) / len(test)), flush=True)
 
