@@ -1,0 +1,27 @@
+# Trains the adapter and attaches it to a GitHub release. Start it by hand on the Actions page.
+name: publish adapter
+on:
+  workflow_dispatch:
+    inputs:
+      examples: {description: Training examples, default: "8000"}
+      epochs: {description: Epochs, default: "2"}
+      tag: {description: Release tag, default: adapter-v1}
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env: {GH_TOKEN: "${{ github.token }}", EXAMPLES: "${{ inputs.examples }}", EPOCHS: "${{ inputs.epochs }}", TAG: "${{ inputs.tag }}"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - run: python -m adapterforge.data
+      - run: python -m adapterforge.train --examples "$EXAMPLES" --epochs "$EPOCHS" --output adapters/release
+      - run: python -m adapterforge.evaluate adapters/release | tee notes.md
+      - run: |
+          tar czf adapter.tar.gz -C adapters release
+          gh release create "$TAG" adapter.tar.gz --title "Adapter $TAG" --notes-file notes.md

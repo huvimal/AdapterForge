@@ -92,6 +92,25 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(outputs[5], generate(tokenizer, model, [prompt(ROWS[5]["text"])], limit=12)[0])
 
 
+class ApiTests(unittest.TestCase):
+    def test_extract(self):
+        import os
+        from unittest.mock import patch
+
+        from fastapi.testclient import TestClient
+
+        import api
+        from adapterforge.predict import Extractor
+        answers = {"mấy giờ rồi": target("datetime_query", {}), "thời tiết huế": target("weather_query", {"place_name": ["huế"], "date": ["mai"]}), "x": "no json"}
+        with patch.dict(os.environ, {"ADAPTER": "a"}), patch("adapterforge.predict.load", return_value=(None, None)), \
+                patch("adapterforge.predict.generate", side_effect=lambda t, m, p: [next(a for q, a in answers.items() if p[0] == prompt(q))]), TestClient(api.app) as client:
+            self.assertIsInstance(client.app.state.extractor, Extractor)
+            self.assertEqual(client.post("/extract", json={"text": " mấy  giờ rồi "}).json(), {"intent": "datetime_query", "slots": {}, "not_in_request": []})
+            self.assertEqual(client.post("/extract", json={"text": "thời tiết huế"}).json()["not_in_request"], ["mai"])
+            self.assertEqual(client.post("/extract", json={"text": "x"}).status_code, 502)
+            self.assertEqual(client.post("/extract", json={"text": "  "}).status_code, 422)
+
+
 class BaselineTests(unittest.TestCase):
     def test_classic_learns_and_copies_words(self):
         system = Classic(ROWS * 3)
