@@ -1,16 +1,76 @@
-name: AdapterForge checks
-on: [push, pull_request]
+name: checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
 permissions:
   contents: read
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
-        with:
-          python-version: '3.11'
-      - run: python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
-      - run: python -m pip install -r requirements.txt
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: "requirements*.txt"}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
       - run: python -m unittest discover -s tests -v
-      - run: python -c "from data import load_splits,audit; print(audit(load_splits())['counts'])"
+  # The label "train" repeats the whole experiment on free CPU runners.
+  classic:
+    if: github.event.action == 'labeled' && github.event.label.name == 'train'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install scikit-learn
+      - run: python -m adapterforge.data
+      - run: python -m adapterforge.baselines classic
+  fine-tune:
+    if: github.event.action == 'labeled' && github.event.label.name == 'train'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {examples: 500, epochs: 6}
+          - {examples: 2000, epochs: 4}
+          - {examples: 8000, epochs: 2}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - run: python -m adapterforge.data
+      - run: python -m adapterforge.train --examples ${{ matrix.examples }} --epochs ${{ matrix.epochs }} --output adapters/n${{ matrix.examples }}
+      - run: python -m adapterforge.evaluate adapters/n${{ matrix.examples }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "adapter-n${{ matrix.examples }}", path: adapters/}
+  prompted:
+    if: github.event.action == 'labeled' && github.event.label.name == 'train'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ["qwen2.5:0.5b", "qwen2.5:7b"]
+    env: {LLM_MODEL: "${{ matrix.model }}", LLM_BASE_URL: "http://127.0.0.1:11434/v1", OLLAMA_CONTEXT_LENGTH: "4096"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install scikit-learn
+      - name: Start Ollama
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama || true
+          nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 60); do curl -fs http://127.0.0.1:11434/api/version && break || sleep 1; done
+          ollama pull "$LLM_MODEL"
+      - run: python -m adapterforge.data
+      - run: python -m adapterforge.baselines prompt
