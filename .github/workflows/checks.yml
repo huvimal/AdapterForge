@@ -51,6 +51,26 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "adapter-n${{ matrix.examples }}", path: adapters/}
+  # A label such as "train-8000-1" trains on 8,000 examples for 1 epoch.
+  fine-tune-one:
+    if: github.event.action == 'labeled' && startsWith(github.event.label.name, 'train-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env: {LABEL: "${{ github.event.label.name }}"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.12"}
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -r requirements.txt
+      - run: python -m adapterforge.data
+      - run: |
+          IFS=- read -r _ examples epochs <<< "$LABEL"
+          python -m adapterforge.train --examples "$examples" --epochs "$epochs" --output adapters/one
+      - run: python -m adapterforge.evaluate adapters/one
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: {name: "adapter-${{ github.event.label.name }}", path: adapters/}
   prompted:
     if: github.event.action == 'labeled' && github.event.label.name == 'train'
     runs-on: ubuntu-latest
