@@ -1,6 +1,6 @@
 # AdapterForge
 
-Fine-tunes a small language model with LoRA to turn Vietnamese requests into structured data, then checks whether that was worth it. A much larger prompted model and a simple classic model answer the same questions.
+Fine-tunes a small language model with LoRA to turn Vietnamese requests into structured data, then checks whether that was worth it. A much larger prompted model and a simple classic model answer the same questions. The format looks like this:
 
 ```text
 đặt báo thức lúc sáu giờ sáng mai
