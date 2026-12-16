@@ -14,21 +14,24 @@ Fine-tunes a small language model with LoRA to turn Vietnamese requests into str
 | System | Everything right | Intent right | Slot F1 | Time per request |
 | --- | ---: | ---: | ---: | ---: |
 | Qwen2.5 0.5B, prompted | 36.0% | 66.7% | 41.9% | 1.4 s |
-| **Qwen2.5 0.5B, fine-tuned on 8,000 examples** | **53.3%** | **82.0%** | **61.2%** | **2.4 s** |
 | Qwen2.5 7B, prompted | 54.7% | 80.0% | 64.9% | 21.1 s |
-| TF-IDF and linear models, same 8,000 examples | 61.7% | 85.3% | 67.3% | under 0.01 s |
+| TF-IDF and linear models, 8,000 examples | 61.7% | 85.3% | 67.3% | under 0.01 s |
+| **Qwen2.5 0.5B, fine-tuned on the same 8,000 examples** | **62.0%** | **87.0%** | **70.1%** | **2.3 s** |
 
-- **Fine-tuning brought a 0.5B model level with a prompted 7B model**, at about a ninth of the time per request. The gap of 1.4 points is well within chance.
-- **A classic model beat both.** It trains in seconds on a CPU and never invents a value, because it can only copy words. For this task I would ship it, not the language model.
-- **The language models make up words.** The fine-tuned model wrote 16 slot values that are not in the request, such as "lạ mạn" for "lãng mạn". The API reports these.
+- **Fine-tuning made a 0.5B model better than a prompted 7B model**, by 7.3 points and at about a ninth of the time per request. The difference is larger than chance would explain (95% range 1.7 to 13.1 points).
+- **A classic model was just as good.** It gets 61.7% right, trains in seconds on a CPU and never invents a value, because it can only copy words. For this task I would ship it, not the language model.
+- **The language models make up words.** The fine-tuned model still wrote 10 slot values that are not in the request. The API reports these.
 
-More training data helped the fine-tuned model:
+More data and more training both helped:
 
 | Training examples | Everything right | Slot values made up | Training time |
 | ---: | ---: | ---: | ---: |
 | 500 (6 epochs) | 37.7% | 39 | 31 min |
 | 2,000 (4 epochs) | 49.7% | 19 | 63 min |
 | 8,000 (1 epoch) | 53.3% | 16 | 67 min |
+| 8,000 (2 epochs) | 62.0% | 10 | 133 min |
+
+The loss on validation data was still falling after the second epoch, so a third might help more.
 
 The classic model reached 35.7%, 50.0% and 61.7% with the same amounts of data.
 
@@ -56,7 +59,7 @@ flowchart LR
 pip install -r requirements-dev.txt
 python -m adapterforge.data                                                     # 39 MB
 python -m adapterforge.baselines classic
-python -m adapterforge.train --examples 8000 --epochs 1 --output adapters/n8000  # about an hour on 4 CPUs
+python -m adapterforge.train --examples 8000 --epochs 2 --output adapters/n8000  # about two hours on 4 CPUs
 python -m adapterforge.evaluate adapters/n8000
 python -m adapterforge.predict adapters/n8000 "đặt báo thức lúc sáu giờ sáng mai"
 ADAPTER=adapters/n8000 uvicorn api:app --port 8517
