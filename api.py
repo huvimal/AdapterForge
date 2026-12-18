@@ -1,49 +1,42 @@
-"""Loopback-oriented demo service. No auth or public deployment claim."""
-from contextlib import asynccontextmanager
+"""Serve an adapter: ADAPTER=adapters/n8000 uvicorn api:app --host 127.0.0.1 --port 8517"""
+import os
 import threading
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field, ConfigDict, field_validator
+from pydantic import BaseModel, Field
+
+from adapterforge import __version__
+from adapterforge.predict import Extractor
 
 
 class Request(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    text: str = Field(min_length=1, max_length=1200)
-
-    @field_validator('text')
-    @classmethod
-    def nonblank(cls, value):
-        if not value.strip():
-            raise ValueError('Text cannot be blank')
-        return value
+    text: str = Field(min_length=1, max_length=300, pattern=r"\S")
 
 
-def create_app(engine=None):
-    @asynccontextmanager
-    async def lifespan(app):
-        if engine is None:
-            from runtime import load_adapter, infer
-            tokenizer, model, device = load_adapter('private/run-v1/best', offline=True)
-            app.state.engine = lambda text: infer(tokenizer, model, text)
-        yield
-    app = FastAPI(title='AdapterForge', lifespan=lifespan)
-    app.state.engine = engine
-    lock = threading.Lock()
-
-    @app.get('/health')
-    def health():
-        return {'ready': app.state.engine is not None, 'scope': 'local demo'}
-
-    @app.post('/extract')
-    def extract(request: Request):
-        if app.state.engine is None or not lock.acquire(blocking=False):
-            raise HTTPException(503, 'Model unavailable or busy; retry later')
-        try:
-            return app.state.engine(request.text)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from None
-        finally:
-            lock.release()
-    return app
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.extractor, app.state.lock = Extractor(os.environ["ADAPTER"]), threading.Lock()
+    yield
 
 
-app = create_app()
+app = FastAPI(title="AdapterForge", version=__version__, lifespan=lifespan)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.post("/extract")
+def extract(body: Request):
+    """The result lists slot values that are not in the request, because those were made up."""
+    if not app.state.lock.acquire(timeout=20):
+        raise HTTPException(503, "Busy, try again")
+    try:
+        result = app.state.extractor(body.text)
+    finally:
+        app.state.lock.release()
+    if result is None:
+        raise HTTPException(502, "The model did not return valid JSON")
+    return result
